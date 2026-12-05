@@ -2,6 +2,9 @@ name: Build VanillaStation
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - master
 
 jobs:
   build:
@@ -28,3 +31,36 @@ jobs:
           name: VanillaStation-linux-x64
           path: release/SS14.Server_linux-x64.zip
           if-no-files-found: error
+
+      - name: Deploy to VPS
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VERSION: ${{ github.sha }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          scp -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            release/SS14.Server_linux-x64.zip \
+            "$VPS_USER@$VPS_HOST:incoming/$VERSION.zip.part"
+
+          ssh -i ~/.ssh/deploy_key \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            "$VPS_USER@$VPS_HOST" \
+            "mv incoming/$VERSION.zip.part incoming/$VERSION.zip && sudo -n /usr/local/sbin/vanillastation-deploy $VERSION"
+
+concurrency:
+  group: vanillastation-production
+  cancel-in-progress: false
